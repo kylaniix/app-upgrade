@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>ChairCount Barber Display</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; user-select: none; }
+body { background: #111318; color: #fff; min-height: 100vh; display: flex; flex-direction: column; padding: 14px; }
+.barber-stripe {
+height: 10px; border-radius: 6px; margin-bottom: 12px;
+background: repeating-linear-gradient(45deg, #e63946, #e63946 14px, #ffffff 14px, #ffffff 28px, #1d3557 28px, #1d3557 42px);
+}
+.barber-stripe.bottom { margin-top: 12px; margin-bottom: 0; }
+.top-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
+.brand h1 { font-size: 1.3rem; font-weight: 800; letter-spacing: 0.5px; }
+.brand span { font-size: 0.75rem; color: #9ca3af; display: block; margin-top: 2px; }
+.top-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pill-btn {
+background: #2563eb; color: #fff; border: none; padding: 9px 11px; border-radius: 10px;
+font-weight: 700; font-size: 0.8rem; display: flex; align-items: center; gap: 6px; cursor: pointer;
+}
+.pill-btn.secondary { background: #374151; }
+.pill-btn.connected { background: #059669; }
+.status-dot { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; display: inline-block; }
+.connected .status-dot { background: #34d399; box-shadow: 0 0 8px #34d399; }
+.led-preview-box {
+background: #050505; border: 2px solid #2d3342; border-radius: 10px; padding: 8px 12px;
+margin-bottom: 12px; display: flex; flex-direction: column; align-items: center;
+}
+.led-preview-label { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 1.2px; color: #6b7280; margin-bottom: 4px; }
+.led-matrix-sim {
+width: 100%; display: flex; justify-content: space-around; align-items: center;
+font-family: "Courier New", Courier, monospace; font-weight: 900; font-size: 1.65rem;
+letter-spacing: 2px; min-height: 34px;
+}
+.led-num-green { color: #22c55e; text-shadow: 0 0 12px #22c55e; }
+.led-num-red { color: #ef4444; text-shadow: 0 0 12px #ef4444; }
+.led-off-text { color: #374151; font-size: 0.85rem; letter-spacing: 1.5px; }
+.chairs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; flex: 1; }
+.chair-card {
+background: #1c2029; border: 2px solid #2d3342; border-radius: 14px; padding: 12px 10px;
+display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+}
+.chair-card.hidden { display: none; }
+.chair-title { font-size: 0.9rem; font-weight: 800; color: #d1d5db; letter-spacing: 1px; }
+.count-display { font-size: 3.2rem; font-weight: 900; line-height: 1.1; margin: 4px 0; }
+.status-badge { font-size: 0.72rem; font-weight: 800; padding: 4px 10px; border-radius: 20px; letter-spacing: 0.8px; margin-bottom: 10px; }
+.is-open .count-display { color: #22c55e; text-shadow: 0 0 18px rgba(34,197,94,0.4); }
+.is-open .status-badge { background: rgba(34,197,94,0.18); color: #4ade80; }
+.is-waiting .count-display { color: #ef4444; text-shadow: 0 0 18px rgba(239,68,68,0.4); }
+.is-waiting .status-badge { background: rgba(239,68,68,0.18); color: #f87171; }
+.btn-row { display: flex; gap: 8px; width: 100%; }
+.ctrl-btn {
+flex: 1; height: 50px; border: none; border-radius: 10px; font-size: 1.7rem; font-weight: 800;
+color: #fff; cursor: pointer;
+}
+.ctrl-btn:active { transform: scale(0.95); }
+.minus-btn { background: #374151; }
+.plus-btn { background: #e63946; }
+.bottom-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.mode-btn, .action-btn {
+flex: 1; min-width: 88px; padding: 12px 8px; border-radius: 10px; border: 1px solid #374151;
+background: #1f2430; color: #e5e7eb; font-weight: 700; font-size: 0.82rem; cursor: pointer;
+}
+.mode-btn.active { background: #f3f4f6; color: #111827; border-color: #fff; }
+.reset-btn { background: #7f1d1d; border-color: #991b1b; }
+#standbyOverlay {
+display: none; position: fixed; inset: 0; background: #000; z-index: 999;
+flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px;
+}
+#standbyOverlay.active { display: flex; }
+#standbyOverlay h2 { color: #4b5563; font-size: 1.5rem; letter-spacing: 2px; }
+#standbyOverlay p { color: #374151; margin-top: 8px; font-size: 0.95rem; }
+/* Full-Screen Giant LED Window Sign Mode (For 2-Screen Visual Demo) */
+#signDisplayMode {
+display: none; position: fixed; inset: 0; background: #000; z-index: 1000;
+flex-direction: column; justify-content: space-between; padding: 20px;
+}
+#signDisplayMode.active { display: flex; }
+.sign-header { display: flex; justify-content: space-between; align-items: center; color: #9ca3af; font-size: 0.95rem; }
+.room-badge { background: #1f2937; color: #34d399; padding: 6px 14px; border-radius: 8px; font-weight: 800; font-size: 1.1rem; letter-spacing: 1px; }
+.exit-sign-btn { background: #374151; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+.giant-led-board {
+flex: 1; display: flex; justify-content: space-around; align-items: center;
+border: 4px solid #1f2937; border-radius: 18px; margin: 18px 0; background: #030303;
+background-image: radial-gradient(#141414 1.5px, transparent 1.5px);
+background-size: 10px 10px;
+}
+.giant-slot { display: flex; flex-direction: column; align-items: center; }
+.giant-chair-lbl { color: #6b7280; font-size: 1.1rem; font-weight: 800; letter-spacing: 2px; margin-bottom: 10px; }
+.giant-digit { font-family: "Courier New", Courier, monospace; font-size: 22vw; font-weight: 900; line-height: 1; }
+.giant-sub { font-size: 1.2rem; font-weight: 800; letter-spacing: 2px; margin-top: 12px; }
+.giant-green { color: #22c55e; text-shadow: 0 0 35px #22c55e; }
+.giant-red { color: #ef4444; text-shadow: 0 0 35px #ef4444; }
+</style>
+</head>
+<body>
+<div class="barber-stripe"></div>
+<div class="top-bar">
+<div class="brand">
+<h1>💈 ChairCount</h1>
+<span id="bleStatusText">LED Sign: Not Connected</span>
+</div>
+<div class="top-actions">
+<button class="pill-btn secondary" onclick="startSignScreen()">📺 Window Sign</button>
+<button class="pill-btn secondary" id="linkScreenBtn" onclick="linkToSignScreen()">🔗 Link Screen</button>
+<button class="pill-btn" id="connectBtn" onclick="connectSign()">
+<span class="status-dot"></span>
+<span id="connectBtnLabel">Connect Sign</span>
+</button>
+</div>
+</div>
+<div class="led-preview-box">
+<div class="led-preview-label">Live Window LED Sign Preview</div>
+<div class="led-matrix-sim" id="ledMatrixSim"></div>
+</div>
+<div class="chairs-grid" id="chairsGrid"></div>
+<div class="bottom-controls">
+<button class="mode-btn" onclick="setChairCount(3)" id="btn3">3 Chairs</button>
+<button class="mode-btn" onclick="setChairCount(4)" id="btn4">4 Chairs</button>
+<button class="mode-btn active" onclick="setChairCount(5)" id="btn5">5 Chairs</button>
+<button class="action-btn reset-btn" onclick="resetAll()">Reset All (0)</button>
+<button class="action-btn" onclick="toggleBlackout()">Blackout Off/On</button>
+</div>
+<div class="barber-stripe bottom"></div>
+<div id="standbyOverlay" onclick="toggleBlackout()">
+<h2>STANDBY (TAP TO WAKE)</h2>
+<p>Window LED Sign is currently blacked out</p>
+</div>
+<!-- Full-Screen Giant LED Sign Display (Open on Laptop, Control from Phone) -->
+<div id="signDisplayMode">
+<div class="sign-header">
+<div>💈 <strong>CHAIRCOUNT STOREFRONT LED SIMULATOR</strong> — On your phone, tap <strong>🔗 Link Screen</strong> &; enter code:</div>
+<div style="display:flex; gap:10px; align-items:center;">
+<span class="room-badge" id="roomCodeDisplay">Generating code...</span>
+<button class="exit-sign-btn" onclick="exitSignScreen()">Exit Sign Mode</button>
+</div>
+</div>
+<div class="giant-led-board" id="giantLedBoard"></div>
+<div style="text-align:center; color:#4b5563; font-size:0.85rem;" id="signSyncStatus">Waiting for phone controller to link...</div>
+</div>
+<canvas id="ledCanvas" width="96" height="16" style="display:none;"></canvas>
+<script>
+let activeChairs = 5;
+let counts = new Array(5).fill(0);
+let isBlackout = false;
+let bleDevice = null;
+let writeCharacteristic = null;
+let peer = null;
+let remoteConn = null;
+let isSignScreenActive = false;
+const BLE_CONFIG = {
+serviceUUID: '000000fa-0000-1000-8000-00805f9b34fb',
+writeCharUUID: '0000fa02-0000-1000-8000-00805f9b34fb',
+altServiceUUID: '0000fff0-0000-1000-8000-00805f9b34fb',
+altWriteCharUUID: '0000fff1-0000-1000-8000-00805f9b34fb'
+};
+function renderUI() {
+const grid = document.getElementById('chairsGrid');
+const sim = document.getElementById('ledMatrixSim');
+const giant = document.getElementById('giantLedBoard');
+grid.innerHTML = '';
+sim.innerHTML = '';
+giant.innerHTML = '';
+if (isBlackout) {
+sim.innerHTML = '<span class="led-off-text">[ SIGN BLACKED OUT ]</span>';
+giant.innerHTML = '<span style="color:#1f2937; font-size:2rem; letter-spacing:4px; font-weight:800;">[ LED SIGN BLACKED OUT ]</span>';
+}
+for (let i = 0; i < 5; i++) {
+const count = counts.at(i);
+const isOpen = count === 0;
+const card = document.createElement('div');
+card.className = 'chair-card ' + (isOpen ? 'is-open ' : 'is-waiting ') + (i >= activeChairs ? 'hidden' : '');
+card.innerHTML =
+'<div class="chair-title">💈 CHAIR ' + (i + 1) + '</div>' +
+'<div class="count-display">' + count + '</div>' +
+'<div class="status-badge">' + (isOpen ? 'OPEN NOW' : 'WAITING') + '</div>' +
+'<div class="btn-row">' +
+'<button class="ctrl-btn minus-btn" onclick="updateCount(' + i + ', -1)">-</button>' +
+'<button class="ctrl-btn plus-btn" onclick="updateCount(' + i + ', 1)">+</button>' +
+'</div>';
+grid.appendChild(card);
+if (!isBlackout && i < activeChairs) {
+const ledDigit = document.createElement('span');
+ledDigit.className = isOpen ? 'led-num-green' : 'led-num-red';
+ledDigit.textContent = count;
+sim.appendChild(ledDigit);
+const slot = document.createElement('div');
+slot.className = 'giant-slot';
+slot.innerHTML =
+'<div class="giant-chair-lbl">CHAIR ' + (i + 1) + '</div>' +
+'<div class="giant-digit ' + (isOpen ? 'giant-green' : 'giant-red') + '">' + count + '</div>' +
+'<div class="giant-sub ' + (isOpen ? 'giant-green' : 'giant-red') + '">' + (isOpen ? 'OPEN NOW' : 'WAITING') + '</div>';
+giant.appendChild(slot);
+}
+}
+Array.of(3, 4, 5).forEach(function(n) {
+document.getElementById('btn' + n).classList.toggle('active', activeChairs === n);
+});
+document.getElementById('standbyOverlay').classList.toggle('active', isBlackout && !isSignScreenActive);
+pushToLEDSign();
+broadcastToLinkedScreen();
+}
+function updateCount(index, delta) {
+const nextVal = Math.max(0, Math.min(9, counts.at(index) + delta));
+counts.splice(index, 1, nextVal);
+renderUI();
+}
+function setChairCount(num) {
+activeChairs = num;
+renderUI();
+}
+function resetAll() {
+counts = new Array(5).fill(0);
+renderUI();
+}
+function toggleBlackout() {
+isBlackout = !isBlackout;
+renderUI();
+}
+// --- 2-SCREEN LIVE VISUAL DEMO SYNC (WIFI / WEBRTC) ---
+function startSignScreen() {
+isSignScreenActive = true;
+document.getElementById('signDisplayMode').classList.add('active');
+renderUI();
+if (peer) return;
+const code = String(Math.floor(1000 + Math.random() * 9000));
+peer = new Peer('chaircount-' + code);
+peer.on('open', function() {
+document.getElementById('roomCodeDisplay').textContent = 'CODE: ' + code;
+});
+peer.on('connection', function(conn) {
+remoteConn = conn;
+document.getElementById('signSyncStatus').textContent = '🟢 Phone Controller Linked Live!';
+conn.on('data', function(data) {
+if (data && data.counts) {
+counts = data.counts;
+activeChairs = data.activeChairs;
+isBlackout = data.isBlackout;
+renderUI();
+}
+});
+});
+}
+function exitSignScreen() {
+isSignScreenActive = false;
+document.getElementById('signDisplayMode').classList.remove('active');
+renderUI();
+}
+function linkToSignScreen() {
+const code = prompt('Enter the 4-digit CODE shown on the Window Sign screen:');
+if (!code) return;
+document.getElementById('linkScreenBtn').textContent = 'Linking...';
+if (!peer) peer = new Peer();
+const connectAction = function() {
+remoteConn = peer.connect('chaircount-' + code.trim());
+remoteConn.on('open', function() {
+document.getElementById('linkScreenBtn').textContent = '🟢 Screen Linked';
+document.getElementById('linkScreenBtn').classList.add('connected');
+broadcastToLinkedScreen();
+});
+};
+if (peer.open) {
+connectAction();
+} else {
+peer.on('open', connectAction);
+}
+}
+function broadcastToLinkedScreen() {
+if (remoteConn && remoteConn.open) {
+remoteConn.send({ counts: counts, activeChairs: activeChairs, isBlackout: isBlackout });
+}
+}
+// --- CHROME WEB BLUETOOTH BRIDGE (FOR REAL KJOY LED SIGN) ---
+async function connectSign() {
+if (!navigator.bluetooth) {
+alert('Web Bluetooth requires Google Chrome on Android. Use "🔗 Link Screen" right next to this button to test the live 2-screen visual demo on iPhone or Android!');
+return;
+}
+try {
+document.getElementById('bleStatusText').textContent = 'Scanning for LED Sign...';
+bleDevice = await navigator.bluetooth.requestDevice({
+acceptAllDevices: true,
+optionalServices: Array.of(BLE_CONFIG.serviceUUID, BLE_CONFIG.altServiceUUID)
+});
+bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
+const server = await bleDevice.gatt.connect();
+try {
+const service = await server.getPrimaryService(BLE_CONFIG.serviceUUID);
+writeCharacteristic = await service.getCharacteristic(BLE_CONFIG.writeCharUUID);
+} catch (e) {
+const altService = await server.getPrimaryService(BLE_CONFIG.altServiceUUID);
+writeCharacteristic = await altService.getCharacteristic(BLE_CONFIG.altWriteCharUUID);
+}
+document.getElementById('connectBtn').classList.add('connected');
+document.getElementById('connectBtnLabel').textContent = 'Connected';
+document.getElementById('bleStatusText').textContent = 'Live: ' + (bleDevice.name || 'KJOY LED Sign');
+pushToLEDSign();
+} catch (err) {
+console.error(err);
+document.getElementById('bleStatusText').textContent = 'LED Sign: Not Connected';
+}
+}
+function onDisconnected() {
+writeCharacteristic = null;
+document.getElementById('connectBtn').classList.remove('connected');
+document.getElementById('connectBtnLabel').textContent = 'Reconnect';
+document.getElementById('bleStatusText').textContent = 'LED Sign: Disconnected';
+}
+async function pushToLEDSign() {
+const canvas = document.getElementById('ledCanvas');
+const ctx = canvas.getContext('2d');
+ctx.fillStyle = '#000000';
+ctx.fillRect(0, 0, 96, 16);
+if (!isBlackout) {
+const slotWidth = Math.floor(96 / activeChairs);
+ctx.font = 'bold 13px monospace';
+ctx.textAlign = 'center';
+ctx.textBaseline = 'middle';
+for (let i = 0; i < activeChairs; i++) {
+const val = counts.at(i);
+const centerX = Math.floor(i * slotWidth + slotWidth / 2);
+ctx.fillStyle = val === 0 ? '#00ff00' : '#ff0000';
+ctx.fillText(String(val), centerX, 9);
+}
+}
+if (!writeCharacteristic) return;
+const imgData = ctx.getImageData(0, 0, 96, 16).data;
+const packet = buildLEDPacket(imgData);
+try {
+const chunkSize = 20;
+for (let offset = 0; offset < packet.length; offset += chunkSize) {
+const chunk = packet.slice(offset, offset + chunkSize);
+await writeCharacteristic.writeValueWithoutResponse(chunk);
+}
+} catch (err) {
+console.error('BLE Write Error:', err);
+}
+}
+function buildLEDPacket(rgbaData) {
+const rgbBytes = new Array();
+for (let i = 0; i < rgbaData.length; i += 4) {
+rgbBytes.push(rgbaData.at(i), rgbaData.at(i + 1), rgbaData.at(i + 2));
+}
+const header = Uint8Array.of(0x00, 0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x10, 0x60);
+const fullPacket = new Uint8Array(header.length + rgbBytes.length);
+fullPacket.set(header, 0);
+fullPacket.set(rgbBytes, header.length);
+return fullPacket;
+}
+renderUI();
+</script>
+</body>
+</html>
